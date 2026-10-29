@@ -121,9 +121,12 @@ env_get() { # file key
 account_env_get() { # file key (ACCOUNT)
     runuser -u "$ACCOUNT" -- python3 -I -S -c "$ENV_GET_PY" "$1" "$2"
 }
+# The value comes on stdin (written by bash's printf, a builtin), never as an argument:
+# command lines are visible to every local user (ps), and values are often secrets
 ENV_SET_PY=$(cat <<'EOF'
 import os, sys, tempfile
-path, key, value = sys.argv[1:4]
+path, key = sys.argv[1:3]
+value = sys.stdin.read()
 if '\n' in value or '\x00' in value:
     sys.exit('newline in ' + key)
 line = key + '="' + value.replace('\\', '\\\\').replace('"', '\\"') + '"'
@@ -134,10 +137,11 @@ try:
     mode = os.stat(path).st_mode & 0o777
 except FileNotFoundError:
     lines, mode = [], 0o600
-for i, l in enumerate(lines):
-    if l.startswith(key + '='):
-        lines[i] = line
-        break
+# The first KEY= line is replaced, later ones (the last would win in systemd) are dropped
+seen = [i for i, l in enumerate(lines) if l.startswith(key + '=')]
+if seen:
+    lines[seen[0]] = line
+    lines = [l for i, l in enumerate(lines) if i not in seen[1:]]
 else:
     lines.append(line)
 fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.realpath(path)) or '.')
@@ -148,7 +152,7 @@ os.replace(tmp, os.path.realpath(path))
 EOF
 )
 account_env_set() { # file key value (ACCOUNT)
-    runuser -u "$ACCOUNT" -- python3 -I -S -c "$ENV_SET_PY" "$1" "$2" "$3"
+    printf '%s' "$3" | runuser -u "$ACCOUNT" -- python3 -I -S -c "$ENV_SET_PY" "$1" "$2"
 }
 account_mkdir() { # mode dir... (ACCOUNT)
     local mode="$1"; shift
@@ -163,24 +167,16 @@ account_write() { # mode file < content (ACCOUNT): written by the account, mode 
 valid_secret() { [[ "${1:-}" =~ ^[0-9a-f]{64}$ ]]; }
 valid_port() { [[ "${1:-}" =~ ^[0-9]{1,5}$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; }
 
-# KEY="value" for a systemd EnvironmentFile (backslash and double quote escaped)
+# KEY="value" for a systemd EnvironmentFile (backslash and double quote escaped); the
+# value goes through stdin, as in ENV_SET_PY
 env_line() { # key value
-    python3 -I -S -c 'import sys; k, v = sys.argv[1], sys.argv[2]; assert "\n" not in v and "\x00" not in v, "newline in " + k
-print(k + "=\"" + v.replace("\\", "\\\\").replace("\"", "\\\"") + "\"")' "$1" "$2"
+    printf '%s' "$2" | python3 -I -S -c 'import sys; k, v = sys.argv[1], sys.stdin.read(); assert "\n" not in v and "\x00" not in v, "newline in " + k
+print(k + "=\"" + v.replace("\\", "\\\\").replace("\"", "\\\"") + "\"")' "$1"
 }
 
 # Sets KEY in an EnvironmentFile (replaces the line or appends one); keeps the mode
 env_set() { # file key value
-    local file="$1" key="$2" line tmp
-    line=$(env_line "$2" "$3") || die "invalid value for $2"
-    tmp=$(mktemp "$file.XXXXXX")
-    chmod --reference="$file" "$tmp" 2>/dev/null || chmod 600 "$tmp"
-    if grep -q "^$key=" "$file" 2>/dev/null; then
-        awk -v k="$key" -v l="$line" 'index($0, k "=") == 1 { print l; next } { print }' "$file" > "$tmp"
-    else
-        { cat "$file" 2>/dev/null; printf '%s\n' "$line"; } > "$tmp"
-    fi
-    mv "$tmp" "$file"
+    printf '%s' "$3" | python3 -I -S -c "$ENV_SET_PY" "$1" "$2" || die "invalid value for $2"
 }
 
 # Architecture names of the downloads

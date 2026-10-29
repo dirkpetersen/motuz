@@ -737,6 +737,36 @@ class TestRootSafety(unittest.TestCase):
         with open(target) as f:
             self.assertEqual(f.read(), 'K="2"\n')
 
+    def test_env_helpers_never_put_the_value_on_a_command_line(self):
+        # every local user sees command lines (ps): python3 and awk log their arguments here
+        bindir = os.path.join(self.tmp, 'bin')
+        os.mkdir(bindir)
+        argv_log = os.path.join(self.tmp, 'argv.log')
+        for tool in ('python3', 'awk'):
+            shim = os.path.join(bindir, tool)
+            with open(shim, 'w') as f:
+                f.write('#!/bin/sh\nprintf "%%s\\n" "$*" >> %s\nexec /usr/bin/%s "$@"\n' % (argv_log, tool))
+            os.chmod(shim, 0o755)
+        path = os.path.join(self.tmp, 'secrets.env')
+        with open(path, 'w') as f:
+            f.write('A="old"\nB="1"\nA="dup"\n')
+        os.chmod(path, 0o640)
+        secret = 'GOCSPX-not-on-the-command-line'
+        out = self.lib('PATH=%s:$PATH; env_set %s A %s; account_env_set %s C %s; env_line D %s; printf "|%%s" "$(env_get %s A)"'
+                       % (bindir, path, secret, path, secret, secret, path))
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertTrue(out.stdout.startswith('D="%s"\n' % secret), out.stdout)
+        self.assertTrue(out.stdout.endswith('|' + secret), out.stdout)
+        with open(argv_log) as f:
+            logged = f.read()
+        self.assertIn('secrets.env', logged)  # the shims ran
+        self.assertNotIn(secret, logged)
+        with open(path) as f:
+            self.assertEqual(f.read(), 'A="%s"\nB="1"\nC="%s"\n' % (secret, secret))  # duplicate A dropped
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o640)
+        out = self.lib('env_set %s E "$(printf "a\\nb")"' % path)
+        self.assertNotEqual(out.returncode, 0)
+
     def test_the_sources_use_no_root_writes_inside_the_home(self):
         # the patterns that followed symlinks as root: install -d -o ACCOUNT, chown and cat/env_set
         # on files below $HOME_DIR in install.sh and _system_services.sh
