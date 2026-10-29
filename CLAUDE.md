@@ -32,7 +32,9 @@ Invariants that hold everywhere (the details are in the sections below and in `.
 
 ## Commands
 
-Dependencies: top-level Python deps live in `requirements.in` / `requirements-dev.in`; the pinned `requirements*.txt` are generated with `uv pip compile` (command in the `requirements.in` header). The Docker image installs only `requirements.txt`.
+Dependencies: top-level Python deps live in `requirements.in` / `requirements-dev.in`; the pinned `requirements*.txt` are generated with `uv pip compile` (command in the `requirements.in` header). The app runs on `requirements.txt` only; `requirements-heic.txt` (from `requirements-heic.in`, compiled with `-c requirements.txt --generate-hashes`, command in its header) is the HEIC converter, installed with hashes into `/opt/motuz-heic` by the Dockerfile and `install.sh`, so regenerate it whenever `requirements.txt` changes.
+
+rclone is a pinned fork, `<upstream>-md5simd.<n>` (`RCLONE_VERSION` / `RCLONE_SHA256_*` in `deployment/docker/app/Dockerfile`, read by the systemd install's `load_versions`, and the same values in `src/backend/api/utils/ec2_config.py` for EC2 workers). Features are gated on the running binary (`crc32c_supported()`, `metadata_copy_supported()` with `METADATA_COPY_MIN`), so a stock rclone silently falls back to SHA-256/MD5 and copies local files without POSIX metadata (`.claude/rules/rclone-tuning.md`).
 
 Dev setup (creates `venv/`, installs Python/npm deps, initializes the DB via docker, runs migrations):
 ```bash
