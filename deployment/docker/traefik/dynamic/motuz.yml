@@ -75,8 +75,9 @@ tls:
         domain:
           main: "{{ $acmeDomain }}"
 {{- else }}
-      # Traefik does not watch certificate files: `docker restart motuz_traefik` after
-      # replacing them
+      # Traefik does not watch certificate files, but re-reads them on any change in this
+      # directory: `touch` this file (or `docker restart motuz_traefik`) after replacing
+      # them; the systemd install does that itself (bin/systemd/cert_reload.sh)
       defaultCertificate:
         certFile: "{{ $certsDir }}/cert.crt"
         keyFile: "{{ $certsDir }}/cert.key"

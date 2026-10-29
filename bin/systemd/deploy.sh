@@ -208,8 +208,16 @@ python3 -I -S "$REPO_DIR/bin/systemd/traefik_args.py" "$REPO_DIR/docker-compose.
     "$(env_get "$SETTINGS" MOTUZ_ACME_EMAIL)" "$(env_get "$SETTINGS" MOTUZ_ACME_CA_SERVER)" > "$TRAEFIK_ENV.new"
 mv "$TRAEFIK_ENV.new" "$TRAEFIK_ENV"
 
-if [ -z "$(env_get "$SETTINGS" MOTUZ_ACME_DOMAIN)" ] && { [ ! -f "$CERTS_DIR/cert.crt" ] || [ ! -f "$CERTS_DIR/cert.key" ]; }; then
-    log "self-signed certificate in $CERTS_DIR (replace cert.crt/cert.key, then: systemctl --user restart motuz-traefik)"
+# Certificate files managed elsewhere (README, "HTTPS certificate"): linked into $CERTS_DIR
+TLS_CERT=$(env_get "$SETTINGS" MOTUZ_TLS_CERT_FILE)
+TLS_KEY=$(env_get "$SETTINGS" MOTUZ_TLS_KEY_FILE)
+[ -z "$(env_get "$SETTINGS" MOTUZ_ACME_DOMAIN)" ] || TLS_CERT="" TLS_KEY=""
+if [ -n "$TLS_CERT$TLS_KEY" ]; then
+    [ -n "$TLS_CERT" ] && [ -n "$TLS_KEY" ] || die "set both MOTUZ_TLS_CERT_FILE and MOTUZ_TLS_KEY_FILE (or neither)"
+    log "certificate $TLS_CERT, key $TLS_KEY (linked in $CERTS_DIR)"
+    tls_files_link "$CERTS_DIR" "$TLS_CERT" "$TLS_KEY"
+elif [ -z "$(env_get "$SETTINGS" MOTUZ_ACME_DOMAIN)" ] && { [ ! -f "$CERTS_DIR/cert.crt" ] || [ ! -f "$CERTS_DIR/cert.key" ]; }; then
+    log "self-signed certificate in $CERTS_DIR (replace cert.crt/cert.key: motuz-cert-reload loads them)"
     host=$(hostname -f 2>/dev/null || hostname)
     (umask 077 && openssl req -x509 -newkey rsa:4096 -nodes -days 825 -subj "/CN=$host" \
         -addext "subjectAltName=DNS:$host,DNS:localhost,IP:127.0.0.1" \
@@ -223,6 +231,7 @@ install -d -m 755 "$HOME/.config/systemd/user"
 [ "$BROKER_MODE" = private ] || systemctl --user disable --now motuz-redis.service >/dev/null 2>&1 || true
 [ "$DB_MODE" = private ] || systemctl --user disable --now motuz-postgres.service >/dev/null 2>&1 || true
 install_units "$HOME/.config/systemd/user" "$DB_MODE" "$BROKER_MODE"
+cert_reload_dropin "$HOME/.config/systemd/user" "$TLS_CERT" "$TLS_KEY"
 systemctl --user daemon-reload
 systemctl --user enable --quiet motuz.target
 

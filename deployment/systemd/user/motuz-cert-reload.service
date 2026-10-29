@@ -1,0 +1,9 @@
+# Makes Traefik load a changed certificate from ~/data/certs (README, "HTTPS certificate"):
+# started by motuz-cert-reload.path on changes and by motuz-cert-reload.timer hourly.
+# Without a change it does nothing; with MOTUZ_ACME_DOMAIN set it is not used.
+[Unit]
+Description=Motuz: load a changed TLS certificate into Traefik
+
+[Service]
+Type=oneshot
+ExecStart=%h/motuz/bin/systemd/cert_reload.sh

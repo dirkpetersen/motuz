@@ -6,6 +6,7 @@
 [Unit]
 Description=Motuz (uWSGI app, Celery worker, Traefik)
 Wants=motuz-app.service motuz-celery.service motuz-traefik.service
+Wants=motuz-cert-reload.path motuz-cert-reload.timer
 
 [Install]
 WantedBy=default.target

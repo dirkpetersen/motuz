@@ -625,8 +625,34 @@ install, [Set up HTTPS certificate](#set-up-https-certificate)):
 
 - **Certificate files (default).** `deploy.sh` makes a self-signed certificate in `~/data/certs`
   (`cert.crt`, `cert.key`) if there is none. Replace both with your certificate (full chain in
-  `cert.crt`, key mode 0400) and run `systemctl --user restart motuz-traefik`; Traefik reads the
-  files only when it starts.
+  `cert.crt`, key mode 0400); `motuz-cert-reload` loads them into Traefik within a few seconds.
+- **Certificate files managed elsewhere** (e.g. by certbot or your devops team): point Motuz at
+  them, and `deploy.sh` makes `~/data/certs/cert.crt` and `cert.key` symlinks to them (regular
+  files there are kept as `*.old`):
+
+  ```bash
+  ~/motuz/bin/systemd/config.sh set MOTUZ_TLS_CERT_FILE /etc/letsencrypt/live/motuz.example.org/fullchain.pem
+  ~/motuz/bin/systemd/config.sh set MOTUZ_TLS_KEY_FILE /etc/letsencrypt/live/motuz.example.org/privkey.pem
+  ~/motuz/bin/systemd/deploy.sh
+  ```
+
+  The account must be able to read both files, e.g. through a group (as root:
+  `chgrp ssl-cert /etc/letsencrypt/{live,archive}` and the key, `chmod g+x` on both directories,
+  `chmod g+r` on the key, `usermod -aG ssl-cert motuz`, then `systemctl restart user@<uid of motuz>.service`
+  so the account's services get the group); `deploy.sh` refuses files it cannot read or a key
+  that does not belong to the certificate. certbot gives a renewed key the group and mode of
+  the previous one.
+
+  **Renewals need no hook.** `motuz-cert-reload.path` watches `~/data/certs` and the
+  directories of these two files, and `motuz-cert-reload.timer` checks hourly. When the
+  certificate changed and the key matches it, `bin/systemd/cert_reload.sh` makes Traefik load
+  it without a restart: Traefik does not watch certificate files, but re-reads them on any
+  change in its configuration directory, so the script touches
+  `deployment/docker/traefik/dynamic/motuz.yml`. Open connections keep the old certificate,
+  new ones get the new one, and nothing is interrupted. Only if Traefik still serves the old
+  certificate 30 seconds later does it restart `motuz-traefik`. Its last result:
+  `systemctl --user status motuz-cert-reload.service` (a failed run, e.g. a key that is not
+  readable, shows as failed and Traefik keeps the certificate it has).
 - **Let's Encrypt.** A public DNS name must point at this host and 80/tcp and 443/tcp must be
   reachable from the internet (Let's Encrypt connects to port 80). As `motuz`:
 

@@ -1,0 +1,10 @@
+# Watches ~/data/certs; deploy.sh adds the directories of MOTUZ_TLS_CERT_FILE and
+# MOTUZ_TLS_KEY_FILE (motuz-cert-reload.path.d/10-tls-files.conf), e.g. a certbot
+# live directory, whose symlinks certbot replaces on renewal.
+[Unit]
+Description=Motuz: watch the TLS certificate files
+PartOf=motuz.target
+
+[Path]
+PathChanged=%h/data/certs
+Unit=motuz-cert-reload.service

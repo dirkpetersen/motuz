@@ -583,7 +583,8 @@ class TestServiceModes(unittest.TestCase):
         self.assertIn('/usr/lib/postgresql/18/bin/postgres', files['motuz-postgres.service'])
 
         files = install('system', 'system')  # also the external database: nothing local is wanted, required or started
-        self.assertEqual(sorted(files), ['motuz-app.service', 'motuz-celery.service', 'motuz-traefik.service', 'motuz.target'])
+        self.assertEqual(sorted(files), ['motuz-app.service', 'motuz-celery.service', 'motuz-cert-reload.path',
+                                         'motuz-cert-reload.service', 'motuz-cert-reload.timer', 'motuz-traefik.service', 'motuz.target'])
         for name, text in files.items():
             text = ''.join(line for line in text.splitlines(True) if not line.startswith('#'))
             self.assertNotIn('motuz-postgres', text, name)
@@ -766,6 +767,66 @@ class TestRootSafety(unittest.TestCase):
         self.assertEqual(os.stat(path).st_mode & 0o777, 0o640)
         out = self.lib('env_set %s E "$(printf "a\\nb")"' % path)
         self.assertNotEqual(out.returncode, 0)
+
+    def make_pair(self, name):
+        cert, key = os.path.join(self.tmp, name + '.pem'), os.path.join(self.tmp, name + '.key')
+        subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=' + name,
+                        '-keyout', key, '-out', cert], check=True, capture_output=True)
+        return cert, key
+
+    def test_tls_files_are_linked_into_the_certificates_directory(self):
+        certs = os.path.join(self.tmp, 'certs')
+        os.mkdir(certs)
+        for name in ('cert.crt', 'cert.key'):
+            with open(os.path.join(certs, name), 'w') as f:
+                f.write('self-signed ' + name)
+        cert, key = self.make_pair('a')
+        other_cert, other_key = self.make_pair('b')
+        out = self.lib('tls_files_link %s %s %s' % (certs, cert, key))
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(os.readlink(os.path.join(certs, 'cert.crt')), cert)
+        self.assertEqual(os.readlink(os.path.join(certs, 'cert.key')), key)
+        with open(os.path.join(certs, 'cert.key.old')) as f:
+            self.assertEqual(f.read(), 'self-signed cert.key')  # the old regular files are kept
+        out = self.lib('tls_files_link %s %s %s' % (certs, other_cert, other_key))  # a link is replaced, not kept as .old
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(os.readlink(os.path.join(certs, 'cert.crt')), other_cert)
+        with open(os.path.join(certs, 'cert.crt.old')) as f:
+            self.assertEqual(f.read(), 'self-signed cert.crt')
+        for args, message in (((cert, other_key), 'is not the key of'), (('relative.pem', key), 'absolute'),
+                              ((os.path.join(self.tmp, 'missing.pem'), key), 'cannot read')):
+            out = self.lib('tls_files_link %s %s %s' % ((certs,) + args))
+            self.assertNotEqual(out.returncode, 0)
+            self.assertIn(message, out.stderr)
+        self.assertEqual(os.readlink(os.path.join(certs, 'cert.crt')), other_cert)  # a refused pair changes nothing
+
+    def test_cert_reload_watches_the_directories_of_external_files(self):
+        units = os.path.join(self.tmp, 'units')
+        dropin = os.path.join(units, 'motuz-cert-reload.path.d', '10-tls-files.conf')
+        out = self.lib('cert_reload_dropin %s /etc/letsencrypt/live/x/fullchain.pem /etc/letsencrypt/live/x/privkey.pem' % units)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        with open(dropin) as f:
+            self.assertEqual([l for l in f.read().splitlines() if not l.startswith('#')],
+                             ['[Path]', 'PathChanged=/etc/letsencrypt/live/x'])
+        out = self.lib('cert_reload_dropin %s /etc/ssl/a.crt /etc/ssl/private/a.key' % units)
+        with open(dropin) as f:
+            self.assertIn('PathChanged=/etc/ssl\nPathChanged=/etc/ssl/private\n', f.read())
+        out = self.lib('cert_reload_dropin %s "" ""' % units)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertFalse(os.path.exists(os.path.dirname(dropin)))
+
+    def test_cert_reload_units(self):
+        def unit(name):
+            with open(os.path.join(REPO, 'deployment', 'systemd', 'user', name)) as f:
+                return f.read()
+        self.assertIn('Wants=motuz-cert-reload.path motuz-cert-reload.timer', unit('motuz.target'))
+        self.assertIn('PathChanged=%h/data/certs\n', unit('motuz-cert-reload.path'))
+        self.assertIn('ExecStart=%h/motuz/bin/systemd/cert_reload.sh\n', unit('motuz-cert-reload.service'))
+        for name in ('motuz-cert-reload.path', 'motuz-cert-reload.timer'):
+            self.assertIn('PartOf=motuz.target', unit(name))
+        # the reload touches the file provider's directory that deploy.sh gives Traefik
+        self.assertIn('"$REPO_DIR/deployment/docker/traefik/dynamic"', read_script('deploy.sh'))
+        self.assertIn('$REPO_DIR/deployment/docker/traefik/dynamic/motuz.yml', read_script('cert_reload.sh'))
 
     def test_the_sources_use_no_root_writes_inside_the_home(self):
         # the patterns that followed symlinks as root: install -d -o ACCOUNT, chown and cat/env_set

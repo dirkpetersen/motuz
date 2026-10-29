@@ -1,0 +1,10 @@
+# Hourly check of the certificate files, for changes the path unit cannot see (a
+# directory it may not watch, a file replaced on another machine of a shared filesystem)
+[Unit]
+Description=Motuz: hourly TLS certificate check
+PartOf=motuz.target
+
+[Timer]
+OnActiveSec=5min
+OnUnitActiveSec=1h
+Unit=motuz-cert-reload.service
