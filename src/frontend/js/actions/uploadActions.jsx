@@ -4,9 +4,9 @@ import upath from 'upath';
 import { withAuth } from 'reducers/reducers.jsx';
 import { listCopyJobs } from 'actions/apiActions.jsx';
 import { showAlert } from 'actions/alertActions.jsx';
-import { getCurrentPane } from 'managers/paneManager.jsx';
+import { getCurrentPane, getCurrentFiles, getSide } from 'managers/paneManager.jsx';
 import { parentDirectory } from 'utils/parentDirectory.js';
-import { collectFiles, topLevelNames, uploadPathError } from 'utils/desktopDrop.js';
+import { collectFiles, topLevelNames, uploadPathError, nextImageName, imageExtension } from 'utils/desktopDrop.js';
 import { runUpload } from 'utils/uploadRunner.js';
 
 /*
@@ -30,6 +30,9 @@ export const UPLOAD_CHUNK_FAILURE = '@@api/UPLOAD_CHUNK_FAILURE';
 
 export const SHOW_UPLOAD_CONFLICT_DIALOG = '@@dialog/SHOW_UPLOAD_CONFLICT_DIALOG';
 export const HIDE_UPLOAD_CONFLICT_DIALOG = '@@dialog/HIDE_UPLOAD_CONFLICT_DIALOG';
+
+export const SHOW_PASTE_IMAGE_DIALOG = '@@dialog/SHOW_PASTE_IMAGE_DIALOG';
+export const HIDE_PASTE_IMAGE_DIALOG = '@@dialog/HIDE_PASTE_IMAGE_DIALOG';
 
 const checkUploadConflicts = (data) => ({
     [RSAA]: {
@@ -64,6 +67,9 @@ const putUploadChunk = (jobId, index, offset, blob) => ({
 // The dropped files of a conflict dialog, by id: File objects stay out of the store
 const waiting = new Map();
 let nextWaitingId = 1;
+
+// The image of the open paste dialog: the File stays out of the store
+let pasted = null;
 
 // Uploads this tab is sending
 let activeUploads = 0;
@@ -200,3 +206,29 @@ async function startUpload(dispatch, {destination, files}, mode) {
         dispatch(listCopyJobs(1));
     }
 }
+
+/**
+ * An image pasted into the page (utils/desktopDrop.pastedImage): asks for its name in the
+ * folder of the focused pane, imageN.<ext> by default, then uploads it like a dropped file.
+ */
+export const pasteImage = (file) => (dispatch, getState) => {
+    const side = getSide(getState().pane);
+    const pane = getCurrentPane(getState().pane, side);
+    const names = (getCurrentFiles(getState().pane, side) || []).map(f => f.name);
+    pasted = {file, side};
+    dispatch({
+        type: SHOW_PASTE_IMAGE_DIALOG,
+        payload: {data: {host: pane.host, folder: pane.path, name: nextImageName(names, imageExtension(file.type))}},
+    });
+};
+
+/** The answer of the paste dialog: the file name, or null for Cancel */
+export const answerPasteImage = (name) => async (dispatch) => {
+    dispatch({type: HIDE_PASTE_IMAGE_DIALOG});
+    const current = pasted;
+    pasted = null;
+    if (current && name) {
+        const file = new File([current.file], name, {type: current.file.type});
+        await dispatch(uploadDroppedFiles(current.side, null, {files: [file]}));
+    }
+};

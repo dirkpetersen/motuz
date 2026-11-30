@@ -1795,6 +1795,11 @@ failed, with rclone's message for each failed file.
 - The data comes from the tab: the page asks before it closes while an upload runs, and a
   job whose browser sends nothing for 5 minutes fails ("the browser stopped sending the
   upload"). Stop works like for any job; the file that was being written is removed.
+- **Paste an image** (for example a screenshot, Ctrl+V or Cmd+V, not in a text field or a
+  dialog): a dialog asks for the file name in the folder of the active pane. The name is
+  `image1.png` by default, or `image2.png` if `image1.png` exists there, and so on (a JPEG
+  gets `.jpg`). **Upload** sends it like a dropped file, with the same question if the
+  name exists.
 - Empty folders are not uploaded, at most 100,000 files per drop. Uploads always run on
   the central node, never on remote workers, and have no Retry or Check Integrity (the
   source was in the browser).

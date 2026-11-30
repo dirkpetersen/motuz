@@ -395,6 +395,33 @@ if (PHASE === 'paste') {
         check('skip existing: nothing uploaded, job SUCCESS', job && job.progress_state === 'SUCCESS' && job.upload.mode === 'skip', job);
     });
 
+    // An image pasted into the page (a screenshot): a name dialog with image1.png (or the next
+    // free imageN.png of the focused pane), then the same upload as a dropped file.
+    await flow('paste image', async () => {
+        const jobsNow = async () => (await (await api.get('/api/copy-jobs/', { headers: auth })).json()).data;
+        const before = Math.max(0, ...(await jobsNow()).map(j => j.id));
+        await page.evaluate(() => {
+            const dt = new DataTransfer();
+            dt.items.add(new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3])], 'image.png', { type: 'image/png' }));
+            document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+        });
+        await page.waitForSelector('.modal-content:has-text("Save pasted image")', { timeout: 10000 });
+        const name = await page.inputValue('#paste-image-name');
+        check('paste dialog suggests imageN.png', /^image\d+\.png$/.test(name), name);
+        await shot('paste-image-dialog');
+        await page.click('.modal-content button:has-text("Upload")');
+        await page.waitForSelector('.modal-content', { state: 'detached', timeout: 10000 });
+        let job;
+        for (let i = 0; i < 60; i++) {
+            job = (await jobsNow()).find(j => j.id > before && j.upload) || null;
+            if (job && job.progress_state !== 'PROGRESS') break;
+            await page.waitForTimeout(500);
+        }
+        check('paste: upload job SUCCESS', job && job.upload && job.progress_state === 'SUCCESS' && job.upload.files === 1, job);
+        const size = job ? appShell(`sudo -u alice stat -c %s '${job.dst_resource_path}/${name}'`).trim() : '';
+        check('paste: the image arrived with its name', size === '11', size);
+    });
+
     // Drags a left-pane row onto a right-pane folder until the copy dialog shows `selector`.
     // A job that just finished makes the job table reload both panes (CopyJobTable), which
     // replaces the rows; a row replaced while Chromium starts the drag leaves the drag

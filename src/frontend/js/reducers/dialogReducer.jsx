@@ -51,6 +51,10 @@ const initialState = {
     displayUploadConflictDialog: false,
     // {id, existing: [names], host, folder, count} (actions/uploadActions.jsx)
     uploadConflictDialogData: {existing: [], host: {}, folder: '', count: 0},
+
+    displayPasteImageDialog: false,
+    // {host, folder, name: the suggested file name} (actions/uploadActions.jsx pasteImage)
+    pasteImageDialogData: {host: {}, folder: '', name: ''},
 };
 
 export default (state=initialState, action) => {
@@ -217,6 +221,22 @@ export default (state=initialState, action) => {
             ...state,
             displayUploadConflictDialog: false,
             uploadConflictDialogData: initialState.uploadConflictDialogData,
+        }
+    }
+
+    case upload.SHOW_PASTE_IMAGE_DIALOG: {
+        return {
+            ...state,
+            displayPasteImageDialog: true,
+            pasteImageDialogData: action.payload.data,
+        }
+    }
+
+    case upload.HIDE_PASTE_IMAGE_DIALOG: {
+        return {
+            ...state,
+            displayPasteImageDialog: false,
+            pasteImageDialogData: initialState.pasteImageDialogData,
         }
     }
 

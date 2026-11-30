@@ -89,3 +89,26 @@ export function uploadPathError(path) {
 export function topLevelNames(paths) {
     return Array.from(new Set(paths.map(path => path.split('/')[0]))).sort();
 }
+
+/** The first image file of a paste event's clipboardData, or null */
+export function pastedImage(clipboardData) {
+    const items = Array.from((clipboardData && clipboardData.items) || []);
+    const item = items.find(i => i.kind === 'file' && /^image\//.test(i.type));
+    return item ? item.getAsFile() : null;
+}
+
+/** image1.<ext>, or image2.<ext> if that exists, and so on (names compared case-insensitively) */
+export function nextImageName(existingNames, ext='png') {
+    const taken = new Set(existingNames.map(name => String(name).toLowerCase()));
+    for (let n = 1; ; n++) {
+        if (!taken.has(`image${n}.${ext}`)) {
+            return `image${n}.${ext}`;
+        }
+    }
+}
+
+/** The file name extension for an image MIME type: png for image/png, jpg for image/jpeg */
+export function imageExtension(type) {
+    const sub = (String(type || '').split('/')[1] || '').split('+')[0];
+    return sub === 'jpeg' ? 'jpg' : sub.replace(/[^a-z0-9]/gi, '') || 'png';
+}

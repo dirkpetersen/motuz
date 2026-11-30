@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import {droppedItems, collectFiles, uploadPathError, topLevelNames} from '../../src/frontend/js/utils/desktopDrop.js';
+import {droppedItems, collectFiles, uploadPathError, topLevelNames, pastedImage, nextImageName, imageExtension} from '../../src/frontend/js/utils/desktopDrop.js';
 import {runUpload} from '../../src/frontend/js/utils/uploadRunner.js';
 
 // FileSystemEntry fakes: readEntries returns at most 2 entries per call, like browsers do in batches
@@ -150,4 +150,19 @@ test('client errors are not retried', async () => {
     const outcome = await runUpload({files: [{file: asFile('abc')}], pending: [0], chunkBytes: 4, putChunk});
     assert.equal(outcome.failed, 1);
     assert.equal(calls, 1);
+});
+
+test('a pasted image is named image1.png, or the next free imageN', () => {
+    assert.equal(nextImageName([]), 'image1.png');
+    assert.equal(nextImageName(['..', 'image1.png', 'Image2.PNG', 'image4.png']), 'image3.png');
+    assert.equal(nextImageName(['image1.png'], 'jpg'), 'image1.jpg');
+    assert.equal(imageExtension('image/png'), 'png');
+    assert.equal(imageExtension('image/jpeg'), 'jpg');
+    assert.equal(imageExtension('image/svg+xml'), 'svg');
+    assert.equal(imageExtension(''), 'png');
+    const png = {name: 'image.png', type: 'image/png'};
+    const data = {items: [{kind: 'string', type: 'text/plain'}, {kind: 'file', type: 'image/png', getAsFile: () => png}]};
+    assert.equal(pastedImage(data), png);
+    assert.equal(pastedImage({items: [{kind: 'string', type: 'text/html'}]}), null);
+    assert.equal(pastedImage(null), null);
 });
