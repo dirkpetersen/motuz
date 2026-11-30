@@ -100,7 +100,7 @@ packaging==26.3
     #   pytest
 pi-heif==1.4.0
     # via -r requirements.in
-pillow==12.3.0
+pillow==13.0.0
     # via
     #   -r requirements.in
     #   pi-heif
